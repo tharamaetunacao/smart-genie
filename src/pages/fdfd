@@ -1,0 +1,453 @@
+import React, { useEffect, useState } from "react";
+import { supabase } from "../supabaseClient";
+import { useNavigate } from "react-router-dom";
+
+export default function PersonalDashboard() {
+  const [profile, setProfile] = useState(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data, error } = await supabase
+        .from("health_profiles")
+        .select("*")
+        .eq("user_id", user.id)
+        .single();
+
+      if (error || !data) {
+        navigate("/health-profile"); // Redirect if no profile
+      } else {
+        setProfile(data);
+      }
+    };
+
+    fetchProfile();
+  }, []);
+
+  if (!profile) {
+    return <p className="text-center mt-10 text-lg">Loading profile...</p>;
+  }
+
+  return (
+
+    //   <div className="max-w-3xl mx-auto p-6">
+    //     <h1 className="text-3xl font-bold mb-6 text-violet-700">
+    //       Your Health Dashboard
+    //     </h1>
+
+    //     <div className="bg-white shadow rounded-xl p-6 space-y-4 border border-gray-200">
+    //       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    //         <div>
+    //           <strong>Name:</strong> {profile.full_name}
+    //         </div>
+    //         <div>
+    //           <strong>Age:</strong> {profile.age}
+    //         </div>
+    //         <div>
+    //           <strong>Gender:</strong> {profile.gender}
+    //         </div>
+    //         <div>
+    //           <strong>Height:</strong> {profile.height_cm} cm
+    //         </div>
+    //         <div>
+    //           <strong>Weight:</strong> {profile.weight_kg} kg
+    //         </div>
+    //         <div>
+    //           <strong>BMI:</strong> {profile.bmi}
+    //         </div>
+    //         <div>
+    //           <strong>Calories Needed:</strong> {profile.calorie_needs} kcal/day
+    //         </div>
+    //         <div>
+    //           <strong>Activity Level:</strong> {profile.activity_level}
+    //         </div>
+    //         <div>
+    //           <strong>Goal:</strong> {profile.goal}
+    //         </div>
+    //         <div>
+    //           <strong>Eating Style:</strong> {profile.eating_style}
+    //         </div>
+    //         <div>
+    //           <strong>Meals Per Day:</strong> {profile.meals_per_day}
+    //         </div>
+    //         <div>
+    //           <strong>Allergens:</strong>{" "}
+    //           {profile.allergens?.join(", ") || "None"}
+    //         </div>
+    //         <div>
+    //           <strong>Health Conditions:</strong>{" "}
+    //           {profile.health_conditions?.join(", ") || "None"}
+    //         </div>
+    //       </div>
+    //     </div>
+
+    //     <button
+    //       onClick={() => navigate("/edit-profile")}
+    //       className="mt-6 bg-violet-600 text-white px-4 py-2 rounded"
+    //     >
+    //       Edit Profile
+    //     </button>
+    //     <button
+    //       onClick={() => navigate("/nutrition-protocol")}
+    //       className="mt-6 bg-green-600 text-white px-4 py-2 rounded"
+    //     >
+    //       View Nutrition Protocol
+    //     </button>
+    //   </div>
+  );
+}
+
+
+import React, { useEffect, useState } from "react";
+import { supabase } from "../supabaseClient";
+import { useNavigate } from "react-router-dom";
+
+const ALLERGEN_OPTIONS = ["Meat", "Seafood", "Dairy", "Gluten"];
+const HEALTH_CONDITION_OPTIONS = [
+  "Diabetes",
+  "High blood pressure",
+  "Heart disease",
+  "Kidney Disease",
+];
+
+export default function EditProfile() {
+  const [formData, setFormData] = useState(null); // fetched profile data
+  const [inputs, setInputs] = useState({
+    // live editable inputs
+    height_cm: "",
+    weight_kg: "",
+    meals_per_day: "",
+  });
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data } = await supabase
+        .from("health_profiles")
+        .select("*")
+        .eq("user_id", user.id)
+        .single();
+
+      if (data) {
+        setFormData(data);
+        setInputs({
+          height_cm: data.height_cm?.toString() || "",
+          weight_kg: data.weight_kg?.toString() || "",
+          meals_per_day: data.meals_per_day?.toString() || "",
+        });
+      } else {
+        navigate("/create-profile");
+      }
+    };
+
+    fetchProfile();
+  }, [navigate]);
+
+  const handleChange = (e) => {
+    const { name, value, checked, type } = e.target;
+
+    if (name === "allergens") {
+      let newAllergens = formData.allergens || [];
+      newAllergens = checked
+        ? [...newAllergens, value]
+        : newAllergens.filter((a) => a !== value);
+      setFormData((prev) => ({ ...prev, allergens: newAllergens }));
+    } else if (name === "health_conditions") {
+      let newHealthConditions = formData.health_conditions || [];
+      newHealthConditions = checked
+        ? [...newHealthConditions, value]
+        : newHealthConditions.filter((h) => h !== value);
+      setFormData((prev) => ({
+        ...prev,
+        health_conditions: newHealthConditions,
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        [name]: value,
+      }));
+    }
+  };
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setInputs((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleUpdate = async (e) => {
+    e.preventDefault();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const birthday = new Date(formData.birthday);
+    const age = new Date().getFullYear() - birthday.getFullYear();
+
+    const height = parseFloat(inputs.height_cm) || 0;
+    const weight = parseFloat(inputs.weight_kg) || 0;
+    const bmi = height > 0 ? weight / (height / 100) ** 2 : 0;
+
+    let bmr;
+    if (formData.gender.toLowerCase() === "male") {
+      bmr = 10 * weight + 6.25 * height - 5 * age + 5;
+    } else {
+      bmr = 10 * weight + 6.25 * height - 5 * age - 161;
+    }
+
+    let multiplier = 1.2;
+    switch (formData.activity_level) {
+      case "Lightly active":
+        multiplier = 1.375;
+        break;
+      case "Moderately active":
+        multiplier = 1.55;
+        break;
+      case "Very active":
+        multiplier = 1.725;
+        break;
+    }
+
+    const calorieNeeds = Math.round(bmr * multiplier);
+
+    const { error } = await supabase
+      .from("health_profiles")
+      .update({
+        ...formData,
+        height_cm: height,
+        weight_kg: weight,
+        age,
+        bmi: Math.round(bmi * 100) / 100,
+        calorie_needs: calorieNeeds,
+        meals_per_day: parseInt(inputs.meals_per_day) || null,
+      })
+      .eq("user_id", user.id);
+
+    if (!error) {
+      alert("Profile updated successfully!");
+      navigate("/personaldashboard");
+    } else {
+      alert("Error updating profile: " + error.message);
+    }
+  };
+
+  if (!formData)
+    return <p className="text-center mt-10 text-lg">Loading profile...</p>;
+
+  const NotebookCard = ({ children }) => (
+    <div className="m-6 p-6 bg-white rounded-xl shadow-lg border border-gray-200 ">
+      <div className="divide-y divide-gray-300">{children}</div>
+    </div>
+  );
+
+  const InputRow = ({ label, children }) => (
+    <div className="flex flex-col py-2">
+      <label className="mb-1 text-[15px] font-semibold">{label}</label>
+      {children}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-100 via-white to-blue-200 flex flex-col items-center justify-center px-4 py-12">
+      <div className="bg-white w-[375px] rounded-2xl shadow-2xl overflow-auto relative flex flex-col max-h-[90vh]">
+        <form onSubmit={handleUpdate} className="pb-6 overflow-auto">
+          <div className="bg-blue-600 w-full h-[50px] rounded-t-2xl border border-b-0 flex items-center px-5 p-5">
+            {/* Cancel */}
+            <div className="flex space-x-4 text-white text-sm">
+              <button type="button" onClick={() => navigate("/Profile")}>
+                cancel
+              </button>
+            </div>
+            {/* Title */}
+            <div className="flex-grow flex justify-center text-white text-sm">
+              <div className="profile font-semibold text-sms">Edit Profile</div>
+            </div>
+            {/* Save */}
+            <div className="text-sm text-white">
+              <button type="submit">save</button>
+            </div>
+          </div>
+
+          {/* First card */}
+          <NotebookCard>
+            <InputRow label="Full Name">
+              <input
+                name="full_name"
+                value={formData.full_name || ""}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              />
+            </InputRow>
+            <InputRow label="Birthday">
+              <input
+                type="date"
+                name="birthday"
+                value={formData.birthday || ""}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              />
+            </InputRow>
+            <InputRow label="Height (cm)">
+              <input
+                type="number"
+                name="height_cm"
+                min="0"
+                value={inputs.height_cm}
+                onChange={handleInputChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              />
+            </InputRow>
+            <InputRow label="Weight (kg)">
+              <input
+                type="number"
+                name="weight_kg"
+                min="0"
+                value={inputs.weight_kg}
+                onChange={handleInputChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              />
+            </InputRow>
+            <InputRow label="Gender">
+              <select
+                name="gender"
+                value={formData.gender || ""}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              >
+                <option value="">Select gender</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </InputRow>
+          </NotebookCard>
+
+          {/* Second card */}
+          <NotebookCard>
+            <InputRow label="Activity Level">
+              <select
+                name="activity_level"
+                value={formData.activity_level || ""}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              >
+                <option value="">Select activity level</option>
+                <option value="Sedentary">Sedentary</option>
+                <option value="Lightly active">Lightly active</option>
+                <option value="Moderately active">Moderately active</option>
+                <option value="Very active">Very active</option>
+              </select>
+            </InputRow>
+            <InputRow label="Goal">
+              <select
+                name="goal"
+                value={formData.goal || ""}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              >
+                <option value="">Select goal</option>
+                <option value="Weight loss">Weight loss</option>
+                <option value="Improve physical health">
+                  Improve physical health
+                </option>
+                <option value="Managing stress">Managing stress</option>
+                <option value="ptimized athletic performance">
+                  ptimized athletic performance
+                </option>
+                <option value="Eating a balanced diet">
+                  Eating a balanced diet
+                </option>
+                <option value="Boost energy">Energy Boost</option>
+              </select>
+            </InputRow>
+            <InputRow label="Eating Style">
+              <select
+                name="eating_style"
+                value={formData.eating_style || ""}
+                onChange={handleChange}
+                required
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              >
+                <option value="">Select eating style</option>
+                <option value="Balanced">Balanced</option>
+                <option value="Keto">Keto</option>
+                <option value="High Protein">High Protein</option>
+                <option value="Low Carb">Low Carb</option>
+              </select>
+            </InputRow>
+            <InputRow label="Meals Per Day">
+              <input
+                type="number"
+                name="meals_per_day"
+                min="1"
+                max="6"
+                value={inputs.meals_per_day}
+                onChange={handleInputChange}
+                className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              />
+            </InputRow>
+          </NotebookCard>
+
+          {/* Third card */}
+          <NotebookCard>
+            <InputRow label="Allergens">
+              <div className="flex flex-wrap gap-4">
+                {ALLERGEN_OPTIONS.map((allergen) => (
+                  <label key={allergen} className="flex items-center space-x-2">
+                    <input
+                      type="checkbox"
+                      name="allergens"
+                      value={allergen}
+                      checked={formData.allergens?.includes(allergen) || false}
+                      onChange={handleChange}
+                      className="form-checkbox"
+                    />
+                    <span className="text-sm">{allergen}</span>
+                  </label>
+                ))}
+              </div>
+            </InputRow>
+            <InputRow label="Health Conditions">
+              <div className="flex flex-wrap gap-4">
+                {HEALTH_CONDITION_OPTIONS.map((condition) => (
+                  <label
+                    key={condition}
+                    className="flex items-center space-x-2"
+                  >
+                    <input
+                      type="checkbox"
+                      name="health_conditions"
+                      value={condition}
+                      checked={
+                        formData.health_conditions?.includes(condition) || false
+                      }
+                      onChange={handleChange}
+                      className="form-checkbox"
+                    />
+                    <span className="text-sm">{condition}</span>
+                  </label>
+                ))}
+              </div>
+            </InputRow>
+          </NotebookCard>
+        </form>
+      </div>
+    </div>
+  );
+}
