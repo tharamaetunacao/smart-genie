@@ -1,29 +1,54 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "../supabaseClient";
 import { useNavigate } from "react-router-dom";
+import FooterNav from "../components/FooterNav";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+
+const formatDate = (date) => date.toISOString().slice(0, 10);
 
 export default function PersonalDashboard() {
   const [profile, setProfile] = useState(null);
   const [view, setView] = useState("nutrition-protocol");
   const [nutritionAdvice, setNutritionAdvice] = useState([]);
   const [dishes, setDishes] = useState([]);
-  const [showAddMealForm, setShowAddMealForm] = useState(false);
-  const [selectedMealType, setSelectedMealType] = useState("Breakfast");
-  const [selectedDishId, setSelectedDishId] = useState("");
-  const [dishSearch, setDishSearch] = useState("");
   const [mealLog, setMealLog] = useState([]);
-  const [mealFilter, setMealFilter] = useState("today");
-  const [customDate, setCustomDate] = useState("");
+  const [selectedDish, setSelectedDish] = useState(null);
+  const [showMealTypeModal, setShowMealTypeModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+
   const navigate = useNavigate();
 
+  // -------------------- Auth Check --------------------
   useEffect(() => {
-    const fetchProfileAndMeals = async () => {
+    const checkUser = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) navigate("/login", { replace: true });
+    };
+    checkUser();
+  }, [navigate]);
+
+  // -------------------- Fetch Data --------------------
+  useEffect(() => {
+    const fetchData = async () => {
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) return;
 
-      // 1️⃣ Fetch profile
+      // Fetch Profile
       const { data: profileData, error: profileError } = await supabase
         .from("health_profiles")
         .select("*")
@@ -34,378 +59,383 @@ export default function PersonalDashboard() {
         setProfile(profileData);
         setNutritionAdvice(getNutritionAdvice(profileData));
       } else {
-        console.warn("No profile found for user or error occurred");
+        navigate("/profile");
         setProfile(null);
-        setNutritionAdvice([]); // empty advice
+        setNutritionAdvice([]);
       }
 
-      // 2️⃣ Fetch meal logs
+      // Fetch Meal Logs
       const { data: mealData, error: mealError } = await supabase
         .from("meal_logs")
         .select("*")
         .eq("user_id", user.id)
-        .order("log_date", { ascending: false });
+        .order("meal_date", { ascending: true });
 
-      if (!mealError && mealData) setMealLog(mealData);
+      if (mealError) console.error("Meal logs fetch error:", mealError.message);
+      else setMealLog(mealData || []);
+
+      // Fetch Dishes
+      const { data: dishData, error: dishError } = await supabase.from(
+        "dishinfo"
+      ).select(`
+    id,
+    name,
+    calories_value,
+    protein_value,
+    fat_value,
+    carbs_value,
+    image_url,
+    allergen,
+    goal,
+    dietary,
+    health_condition
+  `);
+
+      if (dishError) console.error("Dish fetch error:", dishError.message);
+      else setDishes(dishData || []);
     };
 
-    const fetchDishes = async () => {
-      const { data, error } = await supabase
-        .from("dishinfo")
-        .select("id, name, calories")
-        .order("name", { ascending: true });
-      if (!error && data) setDishes(data);
-    };
+    fetchData();
+  }, [navigate]);
 
-    fetchProfileAndMeals();
-    fetchDishes();
-  }, []);
-
-  // Suggested Nutrition Protocol
-  function getNutritionAdvice(user) {
-    if (!user) return [];
-
+  // -------------------- Nutrition Advice --------------------
+  const getNutritionAdvice = (profile) => {
     const advice = [];
-    const heightM = user.height_cm ? user.height_cm / 100 : 1;
-    const bmi =
-      user.bmi ??
-      (user.weight_kg && user.height_cm
-        ? user.weight_kg / (heightM * heightM)
-        : null);
 
-    // BMR calculation
-    const bmr =
-      user.gender === "Male"
-        ? 10 * (user.weight_kg || 0) +
-          6.25 * (user.height_cm || 0) -
-          5 * (user.age || 0) +
-          5
-        : 10 * (user.weight_kg || 0) +
-          6.25 * (user.height_cm || 0) -
-          5 * (user.age || 0) -
-          161;
-
-    // Activity multiplier
-    const activityMultipliers = {
-      Sedentary: 1.2,
-      "Lightly active": 1.375,
-      "Moderately active": 1.55,
-      "Very active": 1.725,
-    };
-    const tdee = Math.round(
-      bmr * (activityMultipliers[user.activity_level] || 1.2)
-    );
-
-    // Adjust calories by goal
-    const userGoal = user.goal || "";
-    let adjustedCalories = Number(user.calorie_needs) || tdee;
-
-    if (userGoal.toLowerCase().includes("weight loss"))
-      adjustedCalories = Math.round(adjustedCalories * 0.8);
-    if (userGoal.toLowerCase().includes("energy boost"))
-      adjustedCalories = Math.round(adjustedCalories * 1.05);
-    if (userGoal.toLowerCase().includes("optimized athletic"))
-      adjustedCalories = Math.round(adjustedCalories * 1.1);
-
-    const timeframeDays = Number(user.timeframe) || 1;
-    const caloriesPerDay = Math.round(adjustedCalories / timeframeDays);
-
-    // Meals per day
-    const mealsPerDay = Number(user.meals_per_day) || 3;
-    const caloriesPerMeal = Math.round(caloriesPerDay / mealsPerDay);
-
-    advice.push(`Your estimated daily calorie need: ${caloriesPerDay} kcal.`);
-    advice.push(
-      `Calories per meal (for ${mealsPerDay} meals/day): ${caloriesPerMeal} kcal.`
-    );
-
-    // Macro split
-    let proteinPerc = 0.25,
-      fatPerc = 0.3,
-      carbPerc = 0.45;
-    if (user.goals && Array.isArray(user.goals)) {
-      if (user.goals.some((g) => g.toLowerCase().includes("weight loss"))) {
-        proteinPerc = 0.3;
-        fatPerc = 0.25;
-        carbPerc = 0.45;
-      } else if (
-        user.goals.some((g) => g.toLowerCase().includes("optimized athletic"))
-      ) {
-        proteinPerc = 0.35;
-        fatPerc = 0.3;
-        carbPerc = 0.35;
-      }
+    if (profile.weight_kg && profile.height_cm) {
+      const bmi = (profile.weight_kg / (profile.height_cm / 100) ** 2).toFixed(
+        1
+      );
+      if (bmi < 18.5)
+        advice.push(
+          "You're underweight. Increase calorie intake with nutrient-dense foods."
+        );
+      else if (bmi >= 25 && bmi < 30)
+        advice.push(
+          "You're overweight. Consider a calorie deficit with more whole foods."
+        );
+      else if (bmi >= 30)
+        advice.push(
+          "Obesity risk detected. Focus on calorie control and regular exercise."
+        );
+      else
+        advice.push(
+          "Your BMI is in a healthy range. Maintain with balanced meals."
+        );
     }
 
-    const proteinGrams = Math.round((caloriesPerDay * proteinPerc) / 4);
-    const fatGrams = Math.round((caloriesPerDay * fatPerc) / 9);
-    const carbGrams = Math.round((caloriesPerDay * carbPerc) / 4);
+    if (profile.allergens?.length)
+      advice.push(`Avoid foods containing: ${profile.allergens.join(", ")}.`);
 
-    advice.push(
-      `Suggested daily macros: Protein ${proteinGrams}g, Fat ${fatGrams}g, Carbs ${carbGrams}g.`
-    );
-
-    // BMI advice
-    if (bmi) {
-      if (bmi >= 30) {
-        advice.push(
-          "Focus on a calorie-controlled diet with balanced macros to promote weight loss."
-        );
-        advice.push(
-          "Increase intake of vegetables, fruits, and lean proteins. Limit processed foods and sugary drinks."
-        );
-      } else if (bmi >= 25) {
-        advice.push(
-          "Maintain a balanced diet to prevent further weight gain. Include whole grains, lean proteins, and plenty of fiber."
-        );
-      } else {
-        advice.push("Maintain your healthy weight with a balanced diet.");
-      }
-    }
-
-    // Allergens and lifestyle
-    if (user.allergens?.length)
-      advice.push(
-        `Avoid foods that trigger your allergies: ${user.allergens.join(", ")}.`
-      );
-    if (user.activity_level)
-      advice.push(
-        `Considering your activity level (${user.activity_level}), ensure you meet your energy and nutrient needs accordingly.`
-      );
-    if (user.eating_style)
-      advice.push(
-        `Your eating style (${user.eating_style}) should be factored into your meal planning.`
-      );
+    // Additional advice logic here (goals, meals_per_day, lifestyle, etc.)
+    advice.push("Stay consistent with sleep (7–9 hours) to support recovery.");
+    advice.push("Drink at least 2–3 liters of water daily.");
 
     return advice;
-  }
-
-  // Add meal entry
-  const handleAddMeal = async () => {
-    if (!selectedDishId) return;
-
-    const dish = dishes.find((d) => d.id === selectedDishId);
-    if (!dish) return;
-
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      console.error("User not logged in", userError);
-      return;
-    }
-
-    const newEntry = {
-      user_id: user.id,
-      log_date: new Date().toISOString().slice(0, 10),
-      meal_type: selectedMealType,
-      dish_name: dish.name,
-      calories: Number(dish.calories),
-    };
-
-    const { data, error } = await supabase.from("meal_logs").insert([newEntry]);
-
-    if (error) {
-      console.error("Error adding meal log:", error);
-      return;
-    }
-
-    setMealLog((prev) => [...prev, newEntry]);
-    setSelectedDishId("");
-    setDishSearch("");
-    setSelectedMealType("Breakfast");
-    setShowAddMealForm(false);
   };
 
-  // Profile-based calorie calculations
   if (!profile)
     return <p className="text-center mt-10 text-lg">Loading profile...</p>;
 
-  const totalCalories = Number(profile.calorie_needs) || 0;
+  // -------------------- Totals --------------------
+  const dailyCalories = Number(profile.calorie_needs) || 0;
+  const dailyFats = Number(profile.fats_needed) || 0;
+  const dailyCarbs = Number(profile.carbs_needed) || 0;
+  const dailyProtein = Number(profile.protein_needed) || 0;
   const timeframeDays = Number(profile.timeframe) || 1;
-  const caloriesPerDay = Math.round(totalCalories / timeframeDays);
-  const goal = profile.goal ?? "N/A";
 
-  const caloriesConsumed = mealLog.reduce(
-    (sum, entry) => sum + entry.calories,
-    0
+  const totalCalories = dailyCalories * timeframeDays;
+  const totalFats = dailyFats * timeframeDays;
+  const totalProtein = dailyProtein * timeframeDays;
+  const totalCarbs = dailyCarbs * timeframeDays;
+
+  const consumedTotals = mealLog.reduce(
+    (acc, meal) => ({
+      calories: acc.calories + (meal.calories || 0),
+      protein: acc.protein + (meal.protein || 0),
+      fats: acc.fats + (meal.fat || 0),
+      carbs: acc.carbs + (meal.carbs || 0),
+    }),
+    { calories: 0, protein: 0, fats: 0, carbs: 0 }
   );
-  const caloriesLeft = Math.max(0, caloriesPerDay - caloriesConsumed);
 
-  const radius = 52;
-  const circumference = 2 * Math.PI * radius;
-  const progressPercent =
-    caloriesPerDay > 0
-      ? Math.min(100, Math.round((caloriesConsumed / caloriesPerDay) * 100))
-      : 0;
-  const strokeDashoffset =
-    caloriesPerDay > 0
-      ? circumference * (1 - progressPercent / 100)
-      : circumference;
+  const remainingTotals = {
+    calories: totalCalories - consumedTotals.calories,
+    protein: totalProtein - consumedTotals.protein,
+    fats: totalFats - consumedTotals.fats,
+    carbs: totalCarbs - consumedTotals.carbs,
+  };
 
-  // Filter & sort meal logs
-  const today = new Date();
-  const filteredMealLogs = mealLog.filter((meal) => {
-    const mealDate = new Date(meal.log_date);
-    if (mealFilter === "today")
-      return mealDate.toDateString() === today.toDateString();
-    if (mealFilter === "week") {
-      const weekAgo = new Date();
-      weekAgo.setDate(today.getDate() - 7);
-      return mealDate >= weekAgo;
-    }
-    if (mealFilter === "month")
-      return (
-        mealDate.getMonth() === today.getMonth() &&
-        mealDate.getFullYear() === today.getFullYear()
+  const progressPercent = totalCalories
+    ? Math.min(100, Math.round((consumedTotals.calories / totalCalories) * 100))
+    : 0;
+
+  // -------------------- Chart Data --------------------
+  const getTimeframeProgressData = () => {
+    if (!mealLog.length) return [];
+
+    const startDate = new Date(mealLog[0].meal_date);
+    const endDate = new Date(mealLog[mealLog.length - 1].meal_date);
+
+    const days = [];
+    for (
+      let d = new Date(startDate);
+      d <= endDate;
+      d.setDate(d.getDate() + 1)
+    ) {
+      const dateStr = formatDate(new Date(d));
+      const mealsOfDay = mealLog.filter(
+        (meal) => formatDate(new Date(meal.meal_date)) === dateStr
       );
-    if (mealFilter === "custom" && customDate)
-      return mealDate.toDateString() === new Date(customDate).toDateString();
-    return true;
-  });
+      days.push({
+        date: dateStr,
+        calories: mealsOfDay.reduce((sum, m) => sum + (m.calories || 0), 0),
+        protein: mealsOfDay.reduce((sum, m) => sum + (m.protein || 0), 0),
+        fats: mealsOfDay.reduce((sum, m) => sum + (m.fat || 0), 0),
+        carbs: mealsOfDay.reduce((sum, m) => sum + (m.carbs || 0), 0),
+      });
+    }
+    return days;
+  };
 
-  const mealOrder = { breakfast: 1, lunch: 2, dinner: 3 };
-  const sortedMealLogs = [...filteredMealLogs].sort(
-    (a, b) =>
-      mealOrder[a.meal_type?.toLowerCase()] -
-      mealOrder[b.meal_type?.toLowerCase()]
-  );
+  // -------------------- Suggested Dishes --------------------
+  const getSuggestedDishes = (profile, dishes, searchQuery = "") => {
+    if (!profile || !dishes?.length) return [];
 
-  // Filter dishes by search input
-  const filteredDishes = dishes.filter((dish) =>
-    dish.name.toLowerCase().includes(dishSearch.toLowerCase())
-  );
+    const mealsPerDay = profile.meals_per_day || 3;
+    const targetCalories = (profile.calorie_needs || 0) / mealsPerDay;
+
+    const userAllergens = (profile.allergens || []).map((a) =>
+      a.toLowerCase().trim()
+    );
+    const userHealthConditions = (profile.health_conditions || []).map((hc) =>
+      hc.toLowerCase().trim()
+    );
+    const userGoal = profile.goal?.toLowerCase().trim();
+    const userEatingStyle = profile.eating_style?.toLowerCase().trim();
+
+    const hasRestrictions =
+      userAllergens.length ||
+      userHealthConditions.length ||
+      userGoal ||
+      userEatingStyle;
+
+    const filteredDishes = hasRestrictions
+      ? dishes.filter((dish) => {
+          const dishAllergens = Array.isArray(dish.allergen)
+            ? dish.allergen.map((a) => a.toLowerCase().trim())
+            : [];
+          const dishHealthConditions = Array.isArray(dish.health_condition)
+            ? dish.health_condition.map((hc) => hc.toLowerCase().trim())
+            : [];
+          const dishGoals = Array.isArray(dish.goal)
+            ? dish.goal.map((g) => g.toLowerCase().trim())
+            : [];
+          const dishDietary = Array.isArray(dish.dietary)
+            ? dish.dietary.map((d) => d.toLowerCase().trim())
+            : [];
+
+          // Apply rules only if user has the info
+          if (
+            userAllergens.length &&
+            userAllergens.some((ua) => dishAllergens.includes(ua))
+          )
+            return false;
+          if (userGoal && !dishGoals.includes(userGoal)) return false;
+          if (userEatingStyle && !dishDietary.includes(userEatingStyle))
+            return false;
+          if (
+            userHealthConditions.length &&
+            userHealthConditions.some((uhc) =>
+              dishHealthConditions.includes(uhc)
+            )
+          )
+            return false;
+
+          // Apply search filter
+          if (searchQuery) {
+            const query = searchQuery.toLowerCase();
+            // Search by name or ingredient (if ingredient array exists)
+            const ingredients = Array.isArray(dish.ingredient)
+              ? dish.ingredient.map((i) => i.toLowerCase())
+              : [];
+            if (
+              !dish.name.toLowerCase().includes(query) &&
+              !ingredients.some((i) => i.includes(query))
+            ) {
+              return false;
+            }
+          }
+
+          return true;
+        })
+      : dishes.filter((dish) => {
+          // Search only if no restrictions
+          if (!searchQuery) return true;
+          const query = searchQuery.toLowerCase();
+          const ingredients = Array.isArray(dish.ingredient)
+            ? dish.ingredient.map((i) => i.toLowerCase())
+            : [];
+          return (
+            dish.name.toLowerCase().includes(query) ||
+            ingredients.some((i) => i.includes(query))
+          );
+        });
+
+    return filteredDishes
+      .map((dish) => {
+        const calories = Number(dish.calories_value) || 0;
+        const protein = Number(dish.protein_value) || 0;
+        const fat = Number(dish.fat_value) || 0;
+        const carbs = Number(dish.carbs_value) || 0;
+
+        const bmiFactor = Number(profile.bmi) || 1;
+        const activityFactor =
+          { low: 0.8, medium: 1, high: 1.2 }[
+            profile.activity_level?.toLowerCase()
+          ] || 1;
+
+        const score =
+          Math.abs(calories - targetCalories) /
+          (bmiFactor * activityFactor || 1);
+
+        return { ...dish, calories, protein, fat, carbs, score };
+      })
+      .sort((a, b) => a.score - b.score);
+  };
+
+  const handleSelectMealType = async (mealType) => {
+    if (!selectedDish) return;
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const newEntry = {
+      user_id: user.id,
+      dish_id: selectedDish.id,
+      dish_name: selectedDish.name,
+      meal_date: formatDate(new Date()),
+      meal_type: mealType,
+      calories: selectedDish.calories,
+      protein: selectedDish.protein,
+      fat: selectedDish.fat,
+      carbs: selectedDish.carbs,
+    };
+
+    const { error } = await supabase.from("meal_logs").insert([newEntry]);
+    if (error) console.error("Error adding meal:", error.message);
+    else setMealLog([...mealLog, newEntry]);
+
+    // Close modal
+    setShowMealTypeModal(false);
+    setSelectedDish(null);
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-100 via-white to-blue-200 flex items-center justify-center px-4 py-12">
-      <div className="bg-white w-[375px] h-[667px] rounded-2xl shadow-2xl overflow-auto relative">
-        <div className="bg-blue-400 w-full h-[180px] rounded-t-2xl border border-b-0 flex flex-col px-6 pt-16">
-          <div className="flex items-center justify-between mb-6">
+    <div className="min-h-screen bg-gradient-to-br from-blue-100 via-white to-blue-200 flex items-center justify-center px-4 py-6">
+      <div className="bg-white w-[375px] h-[600px] rounded-2xl shadow-2xl overflow-auto flex flex-col">
+        {/* Header */}
+        <div className="bg-blue-400 w-full h-[160px] rounded-t-2xl flex flex-col px-5 pt-12">
+          <div className="flex justify-between items-center mb-4">
             <h1 className="text-2xl font-bold text-white">SmartGenie.</h1>
             <div
               className="text-white text-sm cursor-pointer"
               onClick={() => navigate("/profile")}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") navigate("/profile");
-              }}
             >
+              <p className="text-sm text-black">
+                <strong>BMI:</strong> {profile.bmi}
+              </p>
               <strong>Hi,</strong> {profile.full_name}!
             </div>
           </div>
 
-          <div className="flex flex-nowrap space-x-3">
-            <button
-              className={`py-2 px-3 rounded-lg shadow text-[12px] whitespace-nowrap ${
-                view === "nutrition-protocol"
-                  ? "bg-white text-blue-600"
-                  : "bg-blue-100 text-blue-400"
-              }`}
-              onClick={() => setView("nutrition-protocol")}
-            >
-              Nutrition Protocol
-            </button>
-            <button
-              className={`py-2 px-3 rounded-lg shadow text-[12px] whitespace-nowrap ${
-                view === "my-status"
-                  ? "bg-white text-blue-600"
-                  : "bg-blue-100 text-blue-400"
-              }`}
-              onClick={() => setView("my-status")}
-            >
-              My Status
-            </button>
-            <button
-              className={`py-2 px-3 rounded-lg shadow text-[12px] whitespace-nowrap ${
-                view === "suggested-dish"
-                  ? "bg-white text-blue-600"
-                  : "bg-blue-100 text-blue-400"
-              }`}
-              onClick={() => setView("suggested-dish")}
-            >
-              Suggested Dish
-            </button>
+          {/* Tabs */}
+          <div className="flex space-x-3">
+            {[
+              { label: "Nutrition Protocol", viewName: "nutrition-protocol" },
+              { label: "My Status", viewName: "my-status" },
+              { label: "Suggested Dish", viewName: "suggested-dish" },
+            ].map((tab) => (
+              <button
+                key={tab.viewName}
+                className={`py-2 px-3 rounded-lg shadow text-[12px] whitespace-nowrap ${
+                  view === tab.viewName
+                    ? "bg-white text-blue-600"
+                    : "bg-blue-100 text-blue-400"
+                }`}
+                onClick={() => setView(tab.viewName)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="p-6 overflow-auto max-h-[420px]">
+        {/* Main Content */}
+        <div className="p-4 overflow-auto flex-1 space-y-4">
+          {/* Nutrition Protocol */}
           {view === "nutrition-protocol" && (
-            <>
-              <h2 className="text-xl font-bold mb-6 text-green-700">
-                Personalized Nutrition Advice
+            <div className="bg-white rounded-xl shadow p-4 space-y-4">
+              <h2 className="text-lg font-bold text-green-700">
+                Personalized Nutrition Protocol
               </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
-                <div className="bg-blue-200 shadow rounded-lg p-2 items-center text-center">
-                  <h3 className="text-sm font-medium mb-2">BMI</h3>
-                  <p className="text-[12px] font-bold">
-                    {profile.bmi ??
-                      (profile.weight_kg && profile.height_cm
-                        ? (
-                            profile.weight_kg /
-                            (profile.height_cm / 100) ** 2
-                          ).toFixed(1)
-                        : "N/A")}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-yellow-100 p-3 rounded text-center">
+                  <p className="text-sm font-medium text-gray-700">Calories</p>
+                  <p className="text-lg font-bold text-yellow-800">
+                    {dailyCalories} kcal/day
                   </p>
                 </div>
-
-                <div className="bg-yellow-200 shadow rounded-lg p-2 items-center text-center">
-                  <h3 className="text-sm font-medium mb-2">Calories</h3>
-                  <p className="text-lg font-semibold">
-                    {caloriesPerDay} kcal/day
+                <div className="bg-blue-100 p-3 rounded text-center">
+                  <p className="text-sm font-medium text-gray-700">Protein</p>
+                  <p className="text-lg font-bold text-blue-800">
+                    {dailyProtein} g/day
                   </p>
                 </div>
-
-                <div className="bg-orange-200 shadow rounded-lg p-2 items-center text-center">
-                  <h3 className="text-sm font-medium mb-2">Fat</h3>
-                  <p className="text-lg font-semibold">
-                    {Math.round((caloriesPerDay * 0.3) / 9)} g/day
+                <div className="bg-red-100 p-3 rounded text-center">
+                  <p className="text-sm font-medium text-gray-700">Fats</p>
+                  <p className="text-lg font-bold text-red-800">
+                    {dailyFats} g/day
+                  </p>
+                </div>
+                <div className="bg-green-100 p-3 rounded text-center">
+                  <p className="text-sm font-medium text-gray-700">Carbs</p>
+                  <p className="text-lg font-bold text-green-800">
+                    {dailyCarbs} g/day
                   </p>
                 </div>
               </div>
 
-              <section className="bg-green-50 p-6 rounded-xl border border-green-200 shadow  max-h-[300px]">
-                <ul className="list-disc list-inside space-y-2 text-green-900 text-[12px]">
-                  {nutritionAdvice.length > 0 ? (
-                    nutritionAdvice.map((item, idx) => (
-                      <li key={idx}>{item}</li>
-                    ))
-                  ) : (
-                    <li>No specific recommendations at this time.</li>
-                  )}
+              <div className="bg-green-50 p-3 rounded border border-green-200">
+                <ul className="list-disc list-inside text-sm space-y-1">
+                  {nutritionAdvice.length
+                    ? nutritionAdvice.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))
+                    : "No advice available."}
                 </ul>
-              </section>
-            </>
+              </div>
+            </div>
           )}
 
+          {/* My Status */}
           {view === "my-status" && (
-            <div className="">
-              <p className="font-normal">
-                Goal: <strong>{goal}</strong>
+            <div className="space-y-4">
+              <p>
+                Goal: <strong>{profile.goal}</strong>
               </p>
-              <p className="text-center text-gray-700 mt-2">
-                {caloriesLeft > 0 ? (
-                  <>
-                    {caloriesLeft} kcal left of {caloriesPerDay} kcal/ day for{" "}
-                    {timeframeDays}
-                  </>
-                ) : (
-                  <>Calorie goal reached or exceeded!</>
-                )}
-              </p>
+              <div className="text-center text-gray-700">
+                {remainingTotals.calories > 0
+                  ? `${remainingTotals.calories} kcal left of ${totalCalories} kcal`
+                  : `Goal exceeded by ${Math.abs(
+                      remainingTotals.calories
+                    )} kcal`}
+              </div>
 
-              {/* Progress bar */}
-              <svg
-                className="w-36 h-36 mx-auto"
-                viewBox="0 0 120 120"
-                aria-label={`Calories consumed progress`}
-                role="progressbar"
-                aria-valuenow={caloriesConsumed}
-                aria-valuemin={0}
-                aria-valuemax={caloriesPerDay}
-              >
+              {/* Circular progress */}
+              <svg className="w-36 h-36 mx-auto" viewBox="0 0 120 120">
                 <circle
                   className="text-gray-300"
                   strokeWidth="10"
@@ -416,7 +446,7 @@ export default function PersonalDashboard() {
                   cy="60"
                 />
                 <circle
-                  className="text-blue-600 transition-all duration-700 ease-out"
+                  className="text-blue-600"
                   strokeWidth="10"
                   strokeLinecap="round"
                   stroke="currentColor"
@@ -425,7 +455,7 @@ export default function PersonalDashboard() {
                   cx="60"
                   cy="60"
                   strokeDasharray={circumference}
-                  strokeDashoffset={strokeDashoffset}
+                  strokeDashoffset={circumference * (1 - progressPercent / 100)}
                   style={{
                     transform: "rotate(-90deg)",
                     transformOrigin: "center",
@@ -440,236 +470,184 @@ export default function PersonalDashboard() {
                   {progressPercent}%
                 </text>
               </svg>
-              <button
-                onClick={() => {
-                  if (caloriesLeft <= 0) {
-                    alert(
-                      "You have reached your calorie goal for today! Remember Your diet!."
-                    );
-                  } else {
-                    setShowAddMealForm(true); // your add meal function
-                  }
-                }}
-                className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition mb-4 w-full"
-              >
-                Add Meal
-              </button>
 
-              {/* <button
-                onClick={() => setShowAddMealForm(true)}
-                disabled={caloriesLeft <= 0}
-              
-              >
-                Add Meal
-              </button> */}
-
-              {/* Modal */}
-              {showAddMealForm && (
-                <div
-                  className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
-                  onClick={() => setShowAddMealForm(false)}
-                >
-                  <div
-                    className="bg-white rounded-lg shadow-lg p-6 w-[320px]"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex justify-between items-center mb-4">
-                      <h3 className="text-lg font-semibold">Add Meal</h3>
-                      <button
-                        onClick={() => setShowAddMealForm(false)}
-                        className="text-gray-500 hover:text-gray-800 font-bold"
-                        aria-label="Close modal"
-                      >
-                        &times;
-                      </button>
-                    </div>
-
-                    <div className="mb-4">
-                      <label
-                        htmlFor="mealType"
-                        className="block font-medium mb-1"
-                      >
-                        Meal Type
-                      </label>
-                      <select
-                        id="mealType"
-                        className="w-full border border-gray-300 rounded px-3 py-2"
-                        value={selectedMealType}
-                        onChange={(e) => setSelectedMealType(e.target.value)}
-                      >
-                        <option>Breakfast</option>
-                        <option>Lunch</option>
-                        <option>Dinner</option>
-                        <option>Snack</option>
-                      </select>
-                    </div>
-
-                    <div className="mb-6">
-                      <label
-                        htmlFor="dishSearch"
-                        className="block font-medium mb-1"
-                      >
-                        Search Dish
-                      </label>
-                      <input
-                        id="dishSearch"
-                        type="text"
-                        className="w-full border border-gray-300 rounded px-3 py-2 mb-2"
-                        placeholder="Type to search dishes..."
-                        value={dishSearch}
-                        onChange={(e) => {
-                          setDishSearch(e.target.value);
-                          setSelectedDishId(""); // reset selection on typing new search
-                        }}
-                        autoComplete="off"
-                      />
-
-                      {/* Filtered dish list */}
-                      {dishSearch && filteredDishes.length > 0 && (
-                        <ul className="border border-gray-300 rounded max-h-40 overflow-y-auto bg-white shadow-sm">
-                          {filteredDishes.map((dish) => (
-                            <li
-                              key={dish.id}
-                              className={`px-3 py-2 cursor-pointer hover:bg-blue-100 ${
-                                selectedDishId === dish.id
-                                  ? "bg-blue-200 font-semibold"
-                                  : ""
-                              }`}
-                              onClick={() => {
-                                setSelectedDishId(dish.id);
-                                setDishSearch(dish.name);
-                              }}
-                            >
-                              {dish.name} ({dish.calories} kcal)
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-
-                      {/* If no results */}
-                      {dishSearch && filteredDishes.length === 0 && (
-                        <p className="text-sm text-gray-500 italic mt-1">
-                          No dishes found.
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      onClick={handleAddMeal}
-                      disabled={!selectedDishId}
-                      className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition w-full"
-                    >
-                      Add to Log
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                {/* Filter Dropdown */}
-                <div className="flex items-center gap-2">
-                  <label htmlFor="mealFilter" className="text-sm font-medium">
-                    Filter:
-                  </label>
-                  <select
-                    id="mealFilter"
-                    value={mealFilter}
-                    onChange={(e) => setMealFilter(e.target.value)}
-                    className="border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="today">Today</option>
-                    <option value="week">This Week</option>
-                    <option value="month">This Month</option>
-                    <option value="custom">Custom Date</option>
-                  </select>
-
-                  {mealFilter === "custom" && (
-                    <input
-                      type="date"
-                      name="customDate"
-                      value={customDate}
-                      onChange={(e) => setCustomDate(e.target.value)}
-                      className="border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
-                    />
-                  )}
-                </div>
-
-                {/* Header */}
-                <h3 className="text-lg font-semibold">
-                  Meal Log (
-                  {mealFilter === "today"
-                    ? "Today"
-                    : mealFilter === "week"
-                    ? "This Week"
-                    : mealFilter === "month"
-                    ? "This Month"
-                    : customDate
-                    ? new Date(customDate).toLocaleDateString()
-                    : "Custom"}
-                  )
-                </h3>
-
-                {/* Meal Log List */}
-                {sortedMealLogs.length === 0 ? (
-                  <p className="text-gray-500 italic">No meals logged yet.</p>
-                ) : (
-                  <div className="max-h-60 ">
-                    {sortedMealLogs.map((entry, idx) => (
-                      <div
-                        key={idx}
-                        className="flex justify-between items-center text-sm py-2 border-b last:border-b-0 border-gray-200"
-                      >
-                        <div>
-                          <span className="font-semibold">
-                            {entry.meal_type}
-                          </span>{" "}
-                          <br />
-                          {entry.dish_name} <br />
-                          <span className="font-thin text-xs text-gray-600">
-                            {entry.log_date}
-                          </span>
-                        </div>
-                        <div className="font-bold text-blue-600">
-                          {entry.calories} kcal
-                        </div>
+              <div className="space-y-4 mt-4">
+                {[
+                  {
+                    label: "Protein",
+                    consumed: consumedTotals.protein,
+                    goal: totalProtein,
+                    color: "bg-blue-500",
+                  },
+                  {
+                    label: "Fats",
+                    consumed: consumedTotals.fats,
+                    goal: totalFats,
+                    color: "bg-red-500",
+                  },
+                  {
+                    label: "Carbs",
+                    consumed: consumedTotals.carbs,
+                    goal: totalCarbs,
+                    color: "bg-green-500",
+                  },
+                ].map((nutrient) => {
+                  const percent = nutrient.goal
+                    ? Math.min(
+                        100,
+                        Math.round((nutrient.consumed / nutrient.goal) * 100)
+                      )
+                    : 0;
+                  return (
+                    <div key={nutrient.label}>
+                      <div className="flex justify-between text-sm mb-1">
+                        <span>{nutrient.label}</span>
+                        <span>
+                          {nutrient.consumed} / {nutrient.goal} g
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <div className="w-full bg-gray-200 h-4 rounded-full overflow-hidden">
+                        <div
+                          className={`${nutrient.color} h-4 rounded-full transition-all`}
+                          style={{ width: `${percent}%` }}
+                        ></div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="w-full h-64 mt-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={getTimeframeProgressData()}
+                    margin={{ top: 20, right: 20, left: 0, bottom: 5 }}
+                  >
+                    <XAxis dataKey="date" />
+                    <YAxis />
+                    <Tooltip />
+                    <Legend />
+                    <Line
+                      type="monotone"
+                      dataKey="calories"
+                      stroke="#FBBF24"
+                      strokeWidth={2}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="protein"
+                      stroke="#3B82F6"
+                      strokeWidth={2}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="fats"
+                      stroke="#EF4444"
+                      strokeWidth={2}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="carbs"
+                      stroke="#10B981"
+                      strokeWidth={2}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
               </div>
             </div>
           )}
 
+          {/* Suggested Dish */}
           {view === "suggested-dish" && (
-            <>
-              <h2 className="text-xl font-bold mb-6 text-green-700">
-                Suggested Dishes For You
+            <div className="space-y-3">
+              <h2 className="text-lg font-bold text-green-700 text-center">
+                🍽️ Suggested Dishes
               </h2>
-              {getSuggestedDishes().length === 0 ? (
-                <p className="text-center text-gray-600">
-                  No dishes match your preferences currently.
+
+              {/* Search Input */}
+              <div className="flex justify-center mb-2">
+                <input
+                  type="text"
+                  placeholder="Search dishes..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="border border-gray-300 rounded px-3 py-1 w-72 focus:outline-none focus:ring-2 focus:ring-green-500"
+                />
+              </div>
+
+              {getSuggestedDishes(profile, dishes, searchQuery).length === 0 ? (
+                <p className="text-gray-500 italic text-center">
+                  No suitable dishes found.
                 </p>
               ) : (
-                <ul className="space-y-3 max-h-[350px] overflow-y-auto">
-                  {getSuggestedDishes().map((dish) => (
-                    <li
-                      key={dish.id}
-                      className="bg-blue-50 border border-blue-300 rounded p-3"
-                    >
-                      <div className="flex justify-between items-center">
-                        <span className="font-semibold">{dish.name}</span>
-                        <span className="text-sm text-blue-700">
-                          {dish.calories} kcal
-                        </span>
+                getSuggestedDishes(profile, dishes, searchQuery).map((dish) => (
+                  <div
+                    key={dish.id}
+                    className="bg-white rounded-xl shadow p-3 flex gap-2 items-center"
+                  >
+                    <div className="w-20 h-20 bg-gray-100 flex items-center justify-center overflow-hidden rounded">
+                      {dish.image_url ? (
+                        <img
+                          src={dish.image_url}
+                          alt={dish.name}
+                          className="object-cover w-full h-full"
+                        />
+                      ) : (
+                        <span className="text-gray-400 text-xs">No Image</span>
+                      )}
+                    </div>
+                    <div className="flex-1 flex flex-col justify-between h-full">
+                      <div>
+                        <h3 className="font-semibold text-sm">{dish.name}</h3>
+                        <p className="text-xs text-gray-500">
+                          {dish.calories} kcal | {dish.protein}g protein |{" "}
+                          {dish.fat}g fat | {dish.carbs}g carbs
+                        </p>
                       </div>
-                      {/* Add more dish details here if needed */}
-                    </li>
-                  ))}
-                </ul>
+                      <button
+                        onClick={() => handleClickSuggestedDish(dish)}
+                        style={{ backgroundColor: "#3B82F6" }}
+                        className="mt-2 px-3 py-1 text-white text-xs rounded-lg"
+                      >
+                        Add To Meal Log
+                      </button>
+                      {showMealTypeModal && (
+                        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                          <div className="bg-white rounded-lg p-6 w-80 text-center">
+                            <h3 className="text-lg font-semibold mb-4">
+                              Select Meal Type
+                            </h3>
+                            <div className="flex flex-col gap-2">
+                              {["Breakfast", "Lunch", "Dinner", "Snack"].map(
+                                (type) => (
+                                  <button
+                                    key={type}
+                                    className="px-4 py-2 bg-blue-600 text-white rounded-lg"
+                                    onClick={() => handleSelectMealType(type)}
+                                  >
+                                    {type}
+                                  </button>
+                                )
+                              )}
+                            </div>
+                            <button
+                              className="mt-4 px-4 py-2 text-gray-600"
+                              onClick={() => setShowMealTypeModal(false)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
               )}
-            </>
+            </div>
           )}
         </div>
+
+        <FooterNav />
       </div>
     </div>
   );

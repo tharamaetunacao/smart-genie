@@ -1,94 +1,42 @@
-import React, { useState } from "react";
-import "../index.css"; // Tailwind CSS
+import React, { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "../supabaseClient";
+import Navbar from "../components/NavBar";
 import {
   FiCamera,
+  FiUpload,
   FiBookOpen,
   FiTarget,
   FiShoppingCart,
-  FiUpload,
-  FiMenu,
-  FiX,
 } from "react-icons/fi";
-import { useNavigate } from "react-router-dom";
 
-// Navbar Component
-const Navbar = () => {
+function LandingPage() {
   const navigate = useNavigate();
-  const [isOpen, setIsOpen] = useState(false);
 
-  return (
-    <nav className="bg-white shadow-md px-6 py-4 flex justify-between items-center fixed w-full z-50">
-      {/* Logo */}
-      <div
-        className="text-2xl font-bold text-green-600 cursor-pointer"
-        onClick={() => navigate("/")}
-      >
-        SmartGenie
-      </div>
-
-      {/* Desktop Buttons */}
-      <div className="hidden md:flex space-x-4">
-        <button
-          onClick={() => navigate("/login")}
-          className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition"
-        >
-          Login
-        </button>
-        <button
-          onClick={() => navigate("/signup")}
-          className="px-4 py-2 border border-green-600 text-green-600 rounded hover:bg-green-50 transition"
-        >
-          Sign In
-        </button>
-      </div>
-
-      {/* Mobile Hamburger */}
-      <div className="md:hidden">
-        <button onClick={() => setIsOpen(!isOpen)}>
-          {isOpen ? <FiX size={24} /> : <FiMenu size={24} />}
-        </button>
-      </div>
-
-      {/* Mobile Menu */}
-      {isOpen && (
-        <div className="absolute top-16 right-6 bg-white border border-gray-200 rounded-lg shadow-lg flex flex-col p-4 space-y-2 md:hidden">
-          <button
-            onClick={() => navigate("/login")}
-            className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition"
-          >
-            Login
-          </button>
-          <button
-            onClick={() => navigate("/signup")}
-            className="px-4 py-2 border border-green-600 text-green-600 rounded hover:bg-green-50 transition"
-          >
-            Sign In
-          </button>
-        </div>
-      )}
-    </nav>
-  );
-};
-
-const Landing = () => {
-  const navigate = useNavigate();
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) navigate("/personaldashboard", { replace: true });
+    });
+  }, [navigate]);
 
   function handleFileUpload(event) {
-    const file = event.target.files[0];
+    const file = event.target.files[0]; // get selected file
     if (!file) return;
 
     const reader = new FileReader();
+
     reader.onloadend = () => {
       const base64Image = reader.result;
       navigate("/analyze", { state: { image: base64Image } });
     };
+
     reader.readAsDataURL(file);
   }
 
   return (
     <>
       <Navbar />
-
+      {/* your landing page content here */}
       <div className="min-h-screen flex flex-col justify-center items-center text-center bg-gradient-to-b from-white to-green-50 px-4 pt-24">
         <h1 className="text-4xl md:text-5xl font-bold text-gray-900 leading-tight pt-10">
           Discover Your Perfect <br />
@@ -111,10 +59,11 @@ const Landing = () => {
           </h2>
 
           <p className="text-gray-600 mb-8">
-            Upload a photo of any dish to see the magic happen
+            Upload/capture a photo of any dish to see the magic happen
           </p>
 
           <div className="flex flex-col md:flex-row gap-6 justify-center items-center">
+            {/* Upload from gallery or camera */}
             <label
               htmlFor="fileUpload"
               className="flex flex-col justify-center items-center border-2 border-dashed border-green-400 rounded-xl w-64 h-48 cursor-pointer hover:bg-green-50 transition"
@@ -124,26 +73,19 @@ const Landing = () => {
                 Click to upload
               </p>
               <p className="text-sm text-gray-500 mt-1">
-                or drag and drop your dish photo
+                or take a photo with camera
               </p>
+
+              {/* ✅ accept both gallery + camera */}
               <input
                 id="fileUpload"
                 type="file"
                 accept="image/*"
+                capture="environment" // ← this triggers camera on mobile
                 className="hidden"
                 onChange={handleFileUpload}
               />
             </label>
-
-            <div
-              onClick={() => navigate("/scan")}
-              className="flex flex-col justify-center items-center w-64 h-48 bg-gray-50 border border-gray-200 rounded-xl text-gray-400 hover:bg-gray-100 cursor-pointer transition"
-            >
-              <FiCamera className="text-3xl mb-2" />
-              <p className="text-sm text-gray-500">
-                Open camera to scan a dish
-              </p>
-            </div>
           </div>
         </div>
 
@@ -154,7 +96,7 @@ const Landing = () => {
           </h1>
 
           <p className="text-lg md:text-xl text-gray-600 mt-6 max-w-3xl mx-auto leading-relaxed">
-            From instant food analysis to personalized meal planning, NutriPlan
+            From instant food analysis to personalized meal planning, SmartGenie
             Bohol has all the tools you need
           </p>
 
@@ -275,18 +217,18 @@ const Landing = () => {
 
           <div>
             <h3 className="text-lg font-semibold text-white mb-4">Contact</h3>
-            <p>hello@nutriplanbohol.com</p>
-            <p className="mt-2">+63 XXX XXX XXXX</p>
+            <p>smartGenie@bohol.com</p>
+            <p className="mt-2">+63 912 4567 124</p>
             <p className="mt-2">Tagbilaran City, Bohol</p>
           </div>
         </div>
 
         <div className="border-t border-gray-700 mt-10 pt-6 text-center text-sm text-gray-500">
-          © 2025 NutriPlan Bohol. All rights reserved.
+          © 2025 SmartGenie Bohol. All rights reserved.
         </div>
       </footer>
     </>
   );
-};
+}
 
-export default Landing;
+export default LandingPage;

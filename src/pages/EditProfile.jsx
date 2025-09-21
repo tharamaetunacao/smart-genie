@@ -45,6 +45,8 @@ export default function EditProfile() {
     "Eating a balanced diet",
   ];
 
+  const eatingStyleOptions = ["Balanced", "Keto", "Low Carb", "High Protein"];
+
   useEffect(() => {
     const fetchProfile = async () => {
       const {
@@ -98,9 +100,56 @@ export default function EditProfile() {
     } = await supabase.auth.getUser();
     if (!user) return;
 
+    // --- CALCULATE BMI, BMR, CALORIES & MACROS ---
+    const { gender, weight_kg, height_cm, age, activity_level, goal } = profile;
+
+    // BMI
+    let bmi = null;
+    if (weight_kg && height_cm) {
+      const heightM = height_cm / 100;
+      bmi = weight_kg / (heightM * heightM);
+    }
+
+    // BMR (Mifflin-St Jeor Equation)
+    let bmr = 0;
+    if (gender === "Male") {
+      bmr = 10 * weight_kg + 6.25 * height_cm - 5 * age + 5;
+    } else if (gender === "Female") {
+      bmr = 10 * weight_kg + 6.25 * height_cm - 5 * age - 161;
+    }
+
+    // Activity multipliers
+    let multiplier = 1.2;
+    if (activity_level === "Lightly Active") multiplier = 1.375;
+    if (activity_level === "Moderately Active") multiplier = 1.55;
+    if (activity_level === "Very Active") multiplier = 1.725;
+
+    let calories = bmr * multiplier;
+
+    // Adjust for goals
+    if (goal === "Weight loss") calories -= 500;
+    if (goal === "Optimized athletic performance") calories += 300;
+
+    if (calories < 1200) calories = 1200;
+
+    // Macros (example split: 25% protein, 25% fat, 50% carbs)
+    const protein = (calories * 0.25) / 4;
+    const fat = (calories * 0.25) / 9;
+    const carbs = (calories * 0.5) / 4;
+
+    const updatedProfile = {
+      ...profile,
+      bmi: bmi ? bmi.toFixed(1) : null,
+      calorie_needs: Math.round(calories),
+      protein_needed: Math.round(protein),
+      fats_needed: Math.round(fat),
+      carbs_needed: Math.round(carbs),
+    };
+
+    // --- UPDATE IN SUPABASE ---
     const { error } = await supabase
       .from("health_profiles")
-      .update(profile)
+      .update(updatedProfile)
       .eq("user_id", user.id);
 
     if (error) {
@@ -141,7 +190,6 @@ export default function EditProfile() {
       >
         {/* HEADER */}
         <div className="bg-blue-600 w-full h-[50px] rounded-t-2xl border border-b-0 flex items-center px-5 p-5">
-          {/* Cancel */}
           <div className="flex space-x-4 text-white text-sm">
             <button
               type="button"
@@ -150,11 +198,9 @@ export default function EditProfile() {
               cancel
             </button>
           </div>
-          {/* Title */}
           <div className="flex-grow flex justify-center text-white text-sm">
             <div className="profile font-semibold text-sms">Edit Profile</div>
           </div>
-          {/* Save */}
           <div className="text-sm text-white">
             <button type="submit">save</button>
           </div>
@@ -276,25 +322,19 @@ export default function EditProfile() {
           {/* Eating Style */}
           <div>
             <label className="block text-sm font-medium">Eating Style</label>
-            <input
-              type="text"
+            <select
               name="eating_style"
               value={profile.eating_style || ""}
               onChange={handleChange}
               className="w-full border p-2 rounded-lg mt-1"
-            />
-          </div>
-
-          {/* Meals per day */}
-          <div>
-            <label className="block text-sm font-medium">Meals Per Day</label>
-            <input
-              type="number"
-              name="meals_per_day"
-              value={profile.meals_per_day || ""}
-              onChange={handleChange}
-              className="w-full border p-2 rounded-lg mt-1"
-            />
+            >
+              <option value="">Select</option>
+              {eatingStyleOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Allergens */}
@@ -318,30 +358,22 @@ export default function EditProfile() {
               name="health_conditions"
             />
           </div>
+
+          {/* BMI Preview (optional) */}
+          {profile.weight_kg && profile.height_cm && (
+            <div className="mt-4 p-3 border rounded-lg bg-gray-50">
+              <p className="text-sm font-medium">
+                Current BMI:{" "}
+                <span className="font-bold">
+                  {(
+                    profile.weight_kg / Math.pow(profile.height_cm / 100, 2)
+                  ).toFixed(1)}
+                </span>
+              </p>
+            </div>
+          )}
         </div>
       </form>
     </div>
   );
 }
-
-// TagSelector component
-const TagSelector = ({ options, selected, name, handleMultiSelect }) => {
-  return (
-    <div className="flex flex-wrap gap-2 mt-1">
-      {options.map((opt) => (
-        <button
-          type="button"
-          key={opt}
-          onClick={() => handleMultiSelect(name, opt)}
-          className={`px-3 py-1 rounded-full text-sm font-medium border transition ${
-            selected?.includes(opt)
-              ? "bg-blue-600 text-white border-blue-600"
-              : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
-          }`}
-        >
-          {opt}
-        </button>
-      ))}
-    </div>
-  );
-};

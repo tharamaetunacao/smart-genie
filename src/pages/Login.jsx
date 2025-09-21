@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 
@@ -8,6 +8,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
+  // ✅ Handle login
   const handleLogin = async (e) => {
     e.preventDefault();
     setErrorMsg("");
@@ -18,11 +19,28 @@ export default function Login() {
     });
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg("Invalid email or password");
     } else {
-      navigate("/health-profile");
+      // 🚀 Redirect to profile after login
+      navigate("/personaldashboard");
     }
   };
+
+  // ✅ Redirect if already logged in
+  useEffect(() => {
+    const checkUser = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (user) {
+        // 🚀 Already logged in → go to profile
+        navigate("/personaldashboard", { replace: true });
+      }
+    };
+
+    checkUser();
+  }, [navigate]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-green-50 to-green-100 flex items-center justify-center px-4 py-12">

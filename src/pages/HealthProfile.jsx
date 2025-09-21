@@ -25,7 +25,6 @@ export default function CreateProfile() {
   const [weightUnit, setWeightUnit] = useState("kg");
   const [weight, setWeight] = useState("");
   const [activityLevel, setActivityLevel] = useState("");
-  const [mealsPerDay, setMealsPerDay] = useState(3);
   const [goalOptions] = useState([
     "Weight loss",
     "Improve physical health",
@@ -172,81 +171,105 @@ export default function CreateProfile() {
   }, [navigate]);
 
   // Calculate derived values whenever input changes
+  // ✅ Calculate derived values whenever input changes
   useEffect(() => {
-    if (
-      birthYear &&
-      ((heightUnit === "cm" && heightCm) || (heightUnit === "ft" && heightFt))
-    ) {
-      // Convert height to cm if needed
-      let heightInCm = heightCm;
-      if (heightUnit === "ft") {
-        const ft = parseFloat(heightFt) || 0;
-        const inch = parseFloat(heightIn) || 0;
-        heightInCm = ft * 30.48 + inch * 2.54;
+    // ---- AGE ----
+    if (birthYear && birthMonth && birthDay) {
+      const birthDate = new Date(
+        parseInt(birthYear),
+        months.indexOf(birthMonth), // months array already defined
+        parseInt(birthDay)
+      );
+
+      const today = new Date();
+      let calculatedAge = today.getFullYear() - birthDate.getFullYear();
+      const m = today.getMonth() - birthDate.getMonth();
+
+      if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+        calculatedAge--;
       }
 
-      // Convert weight to kg if needed
-      let weightInKg = weight;
-      if (weightUnit === "lbs") {
-        weightInKg = weight / 2.20462;
-      }
+      setAge(calculatedAge);
 
-      // Calculate age
-      const calculatedAge = new Date().getFullYear() - parseInt(birthYear, 10);
-
-      if (calculatedAge >= 15) {
-        setAge(calculatedAge);
-
-        // Calculate BMI
-        const bmiValue = weightInKg / (heightInCm / 100) ** 2;
-        setBmi(Math.round(bmiValue * 100) / 100);
-
-        // Estimate calories
-        const calories = Math.round(25 * weightInKg);
-        setCalorieNeeds(calories);
-
-        // Default macro percentages
-        let proteinPerc = 0.25,
-          fatPerc = 0.3,
-          carbPerc = 0.45;
-
-        // Adjust percentages based on user goals
-        if (goals.some((g) => g.toLowerCase().includes("weight loss"))) {
-          proteinPerc = 0.3;
-          fatPerc = 0.25;
-          carbPerc = 0.45;
-        } else if (
-          goals.some((g) => g.toLowerCase().includes("optimized athletic"))
-        ) {
-          proteinPerc = 0.35;
-          fatPerc = 0.3;
-          carbPerc = 0.35;
-        }
-
-        // Calculate grams
-        const fatGrams = Math.round((calories * fatPerc) / 9);
-        const carbGrams = Math.round((calories * carbPerc) / 4);
-
-        setFatsNeeded(fatGrams);
-        setCarbsNeeded(carbGrams);
-      } else {
-        // Age below 15: reset state and alert user
+      if (calculatedAge < 15) {
         setAge(null);
         setBmi(null);
         setCalorieNeeds(null);
         setFatsNeeded(null);
         setCarbsNeeded(null);
-
-        alert("You must be at least 15 years old to use this calculator.");
+        alert("You must be at least 15 years old.");
+        return; // stop further calculations
       }
     } else {
       setAge(null);
+    }
+
+    // ---- BMI + Calories ----
+    let heightInCm = 0;
+    if (heightUnit === "cm") {
+      heightInCm = parseFloat(heightCm) || 0;
+    } else if (heightUnit === "ft") {
+      const ft = parseFloat(heightFt) || 0;
+      const inch = parseFloat(heightIn) || 0;
+      heightInCm = ft * 30.48 + inch * 2.54;
+    }
+
+    let weightInKg = 0;
+    if (weightUnit === "kg") {
+      weightInKg = parseFloat(weight) || 0;
+    } else if (weightUnit === "lbs") {
+      weightInKg = (parseFloat(weight) || 0) / 2.20462;
+    }
+
+    if (heightInCm > 0 && weightInKg > 0) {
+      const bmiValue = weightInKg / (heightInCm / 100) ** 2;
+      setBmi(Math.round(bmiValue * 100) / 100);
+
+      // Simple calorie estimate
+      const calories = Math.round(25 * weightInKg);
+      setCalorieNeeds(calories);
+
+      // Default macro percentages
+      let proteinPerc = 0.25,
+        fatPerc = 0.3,
+        carbPerc = 0.45;
+
+      // Adjust based on goals
+      if (goals.some((g) => g.toLowerCase().includes("weight loss"))) {
+        proteinPerc = 0.3;
+        fatPerc = 0.25;
+        carbPerc = 0.45;
+      } else if (
+        goals.some((g) => g.toLowerCase().includes("optimized athletic"))
+      ) {
+        proteinPerc = 0.35;
+        fatPerc = 0.3;
+        carbPerc = 0.35;
+      }
+
+      const fatGrams = Math.round((calories * fatPerc) / 9);
+      const carbGrams = Math.round((calories * carbPerc) / 4);
+
+      setFatsNeeded(fatGrams);
+      setCarbsNeeded(carbGrams);
+    } else {
       setBmi(null);
       setCalorieNeeds(null);
       setFatsNeeded(null);
       setCarbsNeeded(null);
     }
-  }, [birthYear, heightCm, heightFt, heightUnit, weight, weightUnit, goals]);
+  }, [
+    birthYear,
+    birthMonth,
+    birthDay,
+    heightCm,
+    heightFt,
+    heightIn,
+    heightUnit,
+    weight,
+    weightUnit,
+    goals,
+  ]);
 
   if (loading) {
     return (
@@ -323,8 +346,6 @@ export default function CreateProfile() {
       case 10:
         return weight !== "";
       case 11:
-        return mealsPerDay !== "";
-      case 12:
         return goalDays !== "";
       default:
         return false;
@@ -351,7 +372,7 @@ export default function CreateProfile() {
   const handleContinue = async () => {
     if (!isStepValid()) return;
 
-    if (step < 12) {
+    if (step < 11) {
       setStep(step + 1);
       return;
     }
@@ -366,7 +387,12 @@ export default function CreateProfile() {
     }
 
     const birthday =
-      birthYear && birthMonth ? `${birthYear}-${birthMonth}-01` : null;
+      birthYear && birthMonth && birthDay
+        ? `${birthYear}-${String(months.indexOf(birthMonth) + 1).padStart(
+            2,
+            "0"
+          )}-${String(birthDay).padStart(2, "0")}`
+        : null;
 
     const { data, error } = await supabase.from("health_profiles").insert([
       {
@@ -379,13 +405,15 @@ export default function CreateProfile() {
         activity_level: activityLevel,
         goal: goals.join(", "),
         eating_style: selectedStyle,
-        meals_per_day: 3,
         allergens: selectedAllergens,
         health_conditions: healthConditions,
         age,
         bmi,
         calorie_needs: calorieNeeds,
         fats_needed: fatsNeeded,
+        carbs_needed: carbsNeeded,
+        protein_needed: Math.round((calorieNeeds * 0.25) / 4),
+        timeframe: goalDays,
       },
     ]);
 
@@ -741,31 +769,6 @@ export default function CreateProfile() {
             </>
           )}
           {step === 11 && (
-            <>
-              <h2 className="text-xl font-bold text-center text-gray-800">
-                How many meals do you eat per day?
-              </h2>
-              <p className="text-gray-600 text-sm text-center mb-4">
-                This helps us plan your daily nutrition.
-              </p>
-              <div className="flex justify-center gap-4">
-                {[2, 3, 4, 5, 6].map((num) => (
-                  <button
-                    key={num}
-                    onClick={() => setMealsPerDay(num)}
-                    className={`px-6 py-3 rounded-xl text-lg font-medium border ${
-                      mealsPerDay === num
-                        ? "bg-violet-600 text-white border-violet-600"
-                        : "bg-white border-gray-200 hover:bg-violet-100"
-                    }`}
-                  >
-                    {num}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {step === 12 && (
             <>
               <h2 className="text-xl font-bold text-center text-gray-800">
                 How many meals do you eat per day?

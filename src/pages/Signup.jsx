@@ -11,11 +11,26 @@ export default function Signup() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
+  // Password validation checks
+  const rules = {
+    length: password.length >= 8,
+    uppercase: /[A-Z]/.test(password),
+    lowercase: /[a-z]/.test(password),
+    number: /\d/.test(password),
+    special: /[@$!%*?&]/.test(password),
+  };
+
   const handleSignup = async (e) => {
     e.preventDefault();
 
     if (password !== confirmPassword) {
       setErrorMsg("Passwords do not match!");
+      return;
+    }
+
+    // Ensure all rules pass
+    if (!Object.values(rules).every(Boolean)) {
+      setErrorMsg("Password does not meet all requirements.");
       return;
     }
 
@@ -25,20 +40,30 @@ export default function Signup() {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
+      options: {
+        data: { full_name: name },
+        emailRedirectTo: `${window.location.origin}/health-profile`,
+      },
     });
 
     setLoading(false);
 
     if (error) {
-      setErrorMsg(error.message);
+      if (error.message.includes("already registered")) {
+        setErrorMsg("This email is already in use.");
+      } else {
+        setErrorMsg("Something wrong!Check your internet connection");
+      }
     } else {
-      navigate("/health-profile");
+      setErrorMsg(
+        "Signup successful! Please check your email to confirm your account."
+      );
     }
   };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-green-50 to-green-100 flex items-center justify-center px-4 py-12">
-      <div className="bg-white w-[400px] max-w-md h-[650px] rounded-3xl shadow-2xl p-6 sm:p-8 flex flex-col items-center">
+      <div className="bg-white w-[400px] max-w-md h-auto rounded-3xl shadow-2xl p-6 sm:p-8 flex flex-col items-center">
         <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-800 mb-2 text-center">
           Create Account ✨
         </h2>
@@ -85,6 +110,7 @@ export default function Signup() {
             />
           </div>
 
+          {/* Password */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Password
@@ -97,8 +123,32 @@ export default function Signup() {
               required
               className="w-full px-4 py-2 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-green-500 text-sm sm:text-base"
             />
+
+            {/* Password Rules */}
+            <ul className="mt-2 text-xs text-gray-600 space-y-1">
+              <li className={rules.length ? "text-green-600" : "text-red-500"}>
+                {rules.length ? "✅" : "❌"} At least 8 characters
+              </li>
+              <li
+                className={rules.uppercase ? "text-green-600" : "text-red-500"}
+              >
+                {rules.uppercase ? "✅" : "❌"} One uppercase letter
+              </li>
+              <li
+                className={rules.lowercase ? "text-green-600" : "text-red-500"}
+              >
+                {rules.lowercase ? "✅" : "❌"} One lowercase letter
+              </li>
+              <li className={rules.number ? "text-green-600" : "text-red-500"}>
+                {rules.number ? "✅" : "❌"} One number
+              </li>
+              <li className={rules.special ? "text-green-600" : "text-red-500"}>
+                {rules.special ? "✅" : "❌"} One special character (@$!%*?&)
+              </li>
+            </ul>
           </div>
 
+          {/* Confirm Password */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Confirm Password
