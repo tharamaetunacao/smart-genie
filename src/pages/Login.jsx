@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
+import { FiEye, FiEyeOff } from "react-icons/fi";
 
 export default function Login() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [showPassword, setShowPassword] = useState(false); // ✅ Show/hide password
 
-  // ✅ Handle login
   const handleLogin = async (e) => {
     e.preventDefault();
     setErrorMsg("");
@@ -21,12 +22,10 @@ export default function Login() {
     if (error) {
       setErrorMsg("Invalid email or password");
     } else {
-      // 🚀 Redirect to profile after login
       navigate("/personaldashboard");
     }
   };
 
-  // ✅ Redirect if already logged in
   useEffect(() => {
     const checkUser = async () => {
       const {
@@ -34,7 +33,6 @@ export default function Login() {
       } = await supabase.auth.getUser();
 
       if (user) {
-        // 🚀 Already logged in → go to profile
         navigate("/personaldashboard", { replace: true });
       }
     };
@@ -45,7 +43,6 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-green-50 to-green-100 flex items-center justify-center px-4 py-12">
       <div className="bg-white w-[400px] max-w-md h-[650px] rounded-3xl shadow-2xl p-6 sm:p-8 flex flex-col items-center">
-        {/* Title */}
         <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-800 mb-2 text-center mt-10">
           Welcome Back 👋
         </h2>
@@ -54,7 +51,6 @@ export default function Login() {
           <span className="font-semibold text-green-600">SmartGenie</span>
         </p>
 
-        {/* Form */}
         <form
           onSubmit={handleLogin}
           className="w-full space-y-4 sm:space-y-6 px-2 sm:px-0"
@@ -79,18 +75,24 @@ export default function Login() {
             />
           </div>
 
-          <div>
+          <div className="relative">
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Password
             </label>
             <input
-              type="password"
+              type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               required
-              className="w-full px-4 py-2 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-green-500 text-sm sm:text-base"
+              className="w-full px-4 py-2 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-green-500 text-sm sm:text-base pr-10"
             />
+            <span
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-3 top-[38px] sm:top-[42px] cursor-pointer text-gray-400 hover:text-gray-600"
+            >
+              {showPassword ? <FiEyeOff size={20} /> : <FiEye size={20} />}
+            </span>
           </div>
 
           <button
@@ -101,7 +103,6 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Links */}
         <div className="mt-4 sm:mt-6 text-center text-sm sm:text-base text-gray-600 space-y-1 sm:space-y-2">
           <p>
             Don’t have an account?{" "}

@@ -24,6 +24,7 @@ import ContactUs from "./pages/ContactUs.jsx";
 import Terms from "./pages/Terms.jsx";
 import Disclaimer from "./pages/Disclaimer.jsx";
 import AccountManagement from "./pages/Account.jsx";
+import NotFound from "./pages/NotFound.jsx";
 
 function App() {
   return (
@@ -45,7 +46,7 @@ function App() {
         <Route path="/terms" element={<Terms />} />
         <Route path="/disclaimer" element={<Disclaimer />} />
         <Route path="/account" element={<AccountManagement />} />
-
+        <Route path="/notfound" element={<NotFound />} />
         {/* Protected Routes */}
         <Route
           path="/personaldashboard"
